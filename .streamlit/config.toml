@@ -2,4 +2,14 @@
 gatherUsageStats = false
 
 [client]
-showErrorDetails = true
+# never show stack traces / internal details to visitors
+showErrorDetails = false
+toolbarMode = "minimal"
+
+[server]
+maxUploadSize = 5            # MB, matches RG_MAX_UPLOAD_BYTES
+enableXsrfProtection = true
+enableCORS = true
+
+[runner]
+magicEnabled = false

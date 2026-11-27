@@ -49,3 +49,7 @@ Thumbs.db
 # Agent / Assistant metadata
 .agents/
 .claude/
+
+# test / tool caches
+.pytest_cache/
+.coverage

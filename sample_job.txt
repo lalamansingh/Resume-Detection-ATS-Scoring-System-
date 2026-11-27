@@ -1,1 +1,12 @@
-We are seeking a Software Engineer with strong experience in SQL, Python, and web technologies (JavaScript, React, Node.js). The ideal candidate should have a background in database administration and be able to work in an agile team environment.
+Senior Backend Engineer
+
+Requirements:
+- 4+ years of experience building backend services in Python
+- Strong experience with Django or FastAPI, PostgreSQL, Docker, Kubernetes and AWS
+- Experience designing REST APIs and microservices
+- Bachelor's degree in Computer Science or related field
+
+Nice to have:
+- Kafka, Terraform, GraphQL
+
+Responsibilities: own scalable services, mentor engineers, collaborate with product stakeholders on roadmap delivery.

@@ -1,101 +1,64 @@
-import os
-import sys
-import logging
+"""Command-line interface.
+
+  python main.py resume.pdf --jd job.txt                # full analysis (JSON to stdout)
+  python main.py resume.pdf --jd-text "..." -o out.json
+  python main.py resume.pdf --scan-only                 # security scan only
+
+Exit codes: 0 clean, 1 input error, 2 suspicious, 3 malicious.
+"""
+
 import argparse
 import json
+import logging
+import sys
 
-from resume_parser import parse_resume
-from sql_injection_detector import SQLInjectionDetector
-from prompt_injection_detector import PromptInjectionDetector
-from ats_scorer import ATSScorer
+from resume_guard import analyze_resume, scan_resume
+from resume_guard.errors import ResumeGuardError
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
 
-def main():
-    parser = argparse.ArgumentParser(description='Detect security threats in resumes, compute ATS score, identify mistakes, and provide improvement recommendations.')
-    parser.add_argument('resume_file', help='Path to the resume file (PDF, DOCX, TXT)')
-    parser.add_argument('--job_desc', help='Path to job description file (TXT, PDF, DOCX) - MANDATORY for ATS scoring', default=None)
-    parser.add_argument('--output', help='Output file to save results (JSON format)', default=None)
-    parser.add_argument('--no_sanitize', action='store_true', help='Do not sanitize detected threats (only detect)')
-    args = parser.parse_args()
+def _read(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
 
-    logger.info(f"Processing resume: {args.resume_file}")
 
-    # Step 1: Parse resume
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Resume security scan + explainable ATS score.")
+    p.add_argument("resume", help="Resume file (.pdf, .docx, .txt)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--jd", help="Job description file (.pdf, .docx, .txt)")
+    g.add_argument("--jd-text", help="Job description as text")
+    p.add_argument("--scan-only", action="store_true", help="Only run the security scan")
+    p.add_argument("-o", "--output", help="Write JSON report to this file")
+    p.add_argument("-v", "--verbose", action="store_true")
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
+
     try:
-        resume_text = parse_resume(args.resume_file)
-        logger.info(f"Resume text extracted, length: {len(resume_text)} characters")
-    except Exception as e:
-        logger.error(f"Failed to parse resume: {e}")
-        sys.exit(1)
-
-    # Step 2: Detect and sanitize SQL injection
-    sql_detector = SQLInjectionDetector()
-    sql_is_malicious, sql_matches = sql_detector.detect(resume_text)
-    logger.info(f"SQL injection detected: {sql_is_malicious}")
-    if sql_matches:
-        logger.info(f"SQL Matches: {sql_matches}")
-
-    # Step 3: Detect and sanitize Prompt injection
-    prompt_detector = PromptInjectionDetector()
-    prompt_is_malicious, prompt_matches = prompt_detector.detect(resume_text)
-    logger.info(f"Prompt injection detected: {prompt_is_malicious}")
-    if prompt_matches:
-        logger.info(f"Prompt Matches: {prompt_matches}")
-
-    # Sanitization
-    text_to_score = resume_text
-    if not args.no_sanitize:
-        if sql_is_malicious:
-            text_to_score = sql_detector.sanitize(text_to_score)
-        if prompt_is_malicious:
-            text_to_score = prompt_detector.sanitize(text_to_score)
-
-    # Step 4: Compute ATS score (Requires Job Description)
-    scores = None
-    mistakes = []
-    recommendations = []
-
-    if args.job_desc:
-        if os.path.exists(args.job_desc):
-            try:
-                job_desc_text = parse_resume(args.job_desc)
-                scorer = ATSScorer()
-                scores = scorer.score_resume(text_to_score, job_desc_text)
-                mistakes = scores.get('mistakes', [])
-                recommendations = scores.get('recommendations', [])
-                logger.info(f"ATS Score: {scores['overall'] * 100:.1f}%")
-            except Exception as e:
-                logger.error(f"Error computing ATS score: {e}")
+        data = _read(args.resume)
+        if args.scan_only:
+            result = scan_resume(data, args.resume)
         else:
-            logger.error(f"Job description file not found: {args.job_desc}")
-    else:
-        logger.warning("Job description (--job_desc) was not provided. ATS scoring was skipped because a Job Description is mandatory.")
+            if not args.jd and not args.jd_text:
+                p.error("a job description is required (--jd or --jd-text), or use --scan-only")
+            result = analyze_resume(
+                data, args.resume,
+                job_description=args.jd_text,
+                jd_file_bytes=_read(args.jd) if args.jd else None,
+                jd_filename=args.jd,
+            )
+    except (ResumeGuardError, OSError) as e:
+        print(f"error: {getattr(e, 'public_message', None) or e}", file=sys.stderr)
+        return 1
 
-    # Step 5: Prepare output
-    result = {
-        'resume_file': args.resume_file,
-        'sql_injection_detected': sql_is_malicious,
-        'sql_injection_matches': sql_matches,
-        'prompt_injection_detected': prompt_is_malicious,
-        'prompt_injection_matches': prompt_matches,
-        'sanitized': not args.no_sanitize and (sql_is_malicious or prompt_is_malicious),
-        'ats_scores': scores,
-        'ats_score_percentage': scores['overall'] * 100 if scores else None,
-        'mistakes': mistakes,
-        'recommendations': recommendations
-    }
-
+    out = json.dumps(result, indent=2, ensure_ascii=False)
     if args.output:
-        try:
-            with open(args.output, 'w', encoding='utf-8') as f:
-                json.dump(result, f, indent=2)
-            logger.info(f"Results saved to {args.output}")
-        except Exception as e:
-            logger.error(f"Failed to write output file: {e}")
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(out)
     else:
-        print(json.dumps(result, indent=2))
+        print(out)
+    verdict = result["security"]["verdict"]
+    return {"clean": 0, "suspicious": 2, "malicious": 3}[verdict]
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

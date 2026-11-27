@@ -1176,22 +1176,35 @@ def _child_extract(data: bytes, ext: str):
 
 
 def _extract_with_timeout(data: bytes, ext: str) -> ExtractedDocument:
+    """Parse in a child process with a hard timeout. If the child cannot start or
+    dies immediately (some hosts/launchers can't spawn), fall back to in-process
+    extraction instead of failing every upload; size/page/decompression limits
+    still apply in-process."""
     timeout = config.EXTRACTION_TIMEOUT_SECONDS
     if timeout <= 0 or ext == ".txt":
         return _extract_by_ext(data, ext)
+    from concurrent.futures import ProcessPoolExecutor, TimeoutError as FutTimeout
+    from concurrent.futures.process import BrokenProcessPool
     try:
-        ctx = multiprocessing.get_context("spawn")
-        pool = ctx.Pool(1)
-    except Exception:  # sandboxed hosts may forbid subprocesses
+        ex = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+    except Exception:
         logger.warning("Could not start extraction subprocess; extracting in-process.")
         return _extract_by_ext(data, ext)
     try:
-        status, payload = pool.apply_async(_child_extract, (data, ext)).get(timeout=timeout)
-    except multiprocessing.TimeoutError:
+        status, payload = ex.submit(_child_extract, data, ext).result(timeout=timeout)
+    except FutTimeout:
+        for proc in list(getattr(ex, "_processes", {}).values()):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        ex.shutdown(wait=False, cancel_futures=True)
         raise InputError("The file took too long to process and was rejected.")
-    finally:
-        pool.terminate()
-        pool.join()
+    except (BrokenProcessPool, OSError, RuntimeError):
+        ex.shutdown(wait=False, cancel_futures=True)
+        logger.warning("Extraction subprocess unavailable; extracting in-process.")
+        return _extract_by_ext(data, ext)
+    ex.shutdown(wait=True)
     if status == "ok":
         return payload
     raise InputError(payload)

@@ -39,8 +39,9 @@ _HOMOGLYPHS = str.maketrans({
 })
 
 _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
+_MIXED_WORD = re.compile(r"\b(?=\w*[A-Za-z])(?=\w*[\u0370-\u03FF\u0400-\u04FF])\w+\b")
 _SPACED_LETTERS = re.compile(r"\b(?:[A-Za-z](?: {1,4}|[.\-_])){4,}[A-Za-z]\b")
-_B64 = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+_B64 = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])")
 _URLENC = re.compile(r"\S*%(?:2[27DdFf3]|0[AaDd9]|3[DdBb]|23|20)\S*")
 
 
@@ -88,7 +89,9 @@ def normalize_for_detection(text: str) -> NormalizedText:
     # 3. compatibility forms, then homoglyphs
     t = unicodedata.normalize("NFKC", t)
     before = t
-    t = t.translate(_HOMOGLYPHS)
+    # only fold words that MIX Latin with Cyrillic/Greek ("Ignоre" with a Cyrillic о);
+    # genuine Russian/Greek words are left intact so they can be scanned as-is
+    t = _MIXED_WORD.sub(lambda m: m.group(0).translate(_HOMOGLYPHS), t)
     result.homoglyph_count = sum(1 for a, b in zip(before, t) if a != b)
 
     # 4. HTML entities, then re-join words hyphenated across line breaks ("instr-\nuctions")
@@ -122,7 +125,7 @@ def normalize_for_detection(text: str) -> NormalizedText:
             s = raw.decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             continue
-        if len(s) >= 8 and _printable_ratio(s) > 0.95 and re.search(r"[A-Za-z]{3,}\s", s):
+        if len(s) >= 8 and _printable_ratio(s) > 0.95 and re.search(r"[A-Za-z]{2,}", s) and re.search(r"[\s'\"=;()]", s):
             result.decoded.append(s)
     for m in _URLENC.finditer(t):
         s = urllib.parse.unquote(m.group(0))

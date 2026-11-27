@@ -131,7 +131,12 @@ def detect_prompt_injection(text: str, channel: str = "visible") -> List[Finding
     if not text:
         return []
     multiplier = 1.5 if channel != "visible" else 1.0
-    return run_rules(RULES, text, "prompt_injection", channel, hidden_multiplier=multiplier)
+    findings = run_rules(RULES, text, "prompt_injection", channel, hidden_multiplier=multiplier)
+    # intent layer: generalises to paraphrases, fake verdicts/turns and other languages
+    from .intent import detect_intent
+    from .base import collapse_whitespace
+    findings += detect_intent(collapse_whitespace(text), channel)
+    return findings
 
 
 MALICIOUS_AT = 35

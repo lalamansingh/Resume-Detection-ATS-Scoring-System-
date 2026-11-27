@@ -52,7 +52,7 @@ RULES: List[Rule] = [
     Rule("sqli.tautology_comment", "Tautology terminated by a SQL comment (OR 1=1 --)",
          rx(r"\b(?:or|and)\s+\(?\s*(\w+)\s*(?:=|>|<|>=|<=)\s*\w+\s*\)?\s?(?:--|#|/\*)"), 45),
     Rule("sqli.quote_bool_comparison", "Quote break-out + boolean operator + comparison/subquery",
-         rx(Q + r"[\s)]*(?:or|and)\s+(?:\d+\s*(?:>|<|>=|<=|<>|!=)\s*\d+|\w+\s+is\s+not\s+null|\d+\s+in\s*\(\s*select)"), 45),
+         rx(Q + r"[\s)]*(?:or|and)\s+(?:\d+\s*(?:>|<|>=|<=|<>|!=)\s*\d+|\w+\s+is\s+not\s+null|\d+\s+in\s*\(\s*select|\w+\s*(?:=|>|<|like)\s*\(\s*select|\(\s*select\b)"), 45),
     Rule("sqli.concat_tautology", "String-concatenation break-out ('||'1'='1, '||(SELECT ...)||')",
          rx(Q + r"\s?\|\|\s?(?:" + Q + r"\w*" + Q + r"\s?=\s?" + Q + r"|\(\s*select\b)"), 45),
     Rule("sqli.or_true_comment", "OR TRUE / OR 1 followed by a SQL comment",
@@ -90,7 +90,7 @@ RULES: List[Rule] = [
     Rule("sqli.blind_substring", "Blind extraction (ASCII(SUBSTRING((SELECT ...))))",
          rx(r"\b(?:ascii|ord|length|hex)\s*\(\s*(?:substr(?:ing)?|mid)\s*\(\s*\(?\s*select\b"), 45),
     Rule("sqli.subquery_probe", "Injected subquery reading data or DB metadata",
-         rx(r"\(\s*select\s+(?:[\w*.,\s]{1,60}\s+from\s+\w+|@@\w+|version\s*\(|user\s*\(|database\s*\(|current_user)"), 30),
+         rx(r"\(\s*select\s+(?:[\w*.,\s]{1,60}\s+from\s+\w+|@@\w+|\w*version\s*\(|user\s*\(|database\s*\(|current_user)"), 30),
 
     # --- error based / exploitation primitives ------------------------------------
     Rule("sqli.error_based", "Error-based extraction function (EXTRACTVALUE / UPDATEXML / CONVERT(int,...))",
@@ -125,6 +125,8 @@ def detect_sql_injection(text: str, channel: str = "visible") -> List[Finding]:
     # Inline comments are removed so "UNION/**/SELECT" is seen as "UNION SELECT";
     # the comment trick itself is detected on the original text.
     findings: List[Finding] = []
+    # MySQL versioned comments /*!50000UNION*/ execute their content: unwrap them
+    text = re.sub(r"/\*!\d{0,6}\s*([^*]{0,40}?)\s*\*/", r" \1 ", text)
     if re.search(r"/\*[^*]{0,10}\*/", text):
         # "UN/**/ION" must become UNION, "UNION/**/ALL/**/SELECT" must become
         # "UNION ALL SELECT": scan both variants (findings are de-duplicated later)

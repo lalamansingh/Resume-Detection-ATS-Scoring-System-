@@ -73,7 +73,7 @@ with col2:
 
 show_text = st.checkbox("Show extracted resume text (only visible to you)", value=False)
 
-if st.button("🔍 Analyze resume", type="primary", use_container_width=True):
+if st.button("🔍 Analyze resume", type="primary", width="stretch"):
     if resume_file is None:
         st.error("Please upload a resume.")
         st.stop()

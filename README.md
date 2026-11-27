@@ -47,6 +47,27 @@ Ratings: **85+ Excellent · 70–84 Good · 50–69 Fair · <50 Poor**.
 
 ---
 
+## 🧪 Attack Lab: does it actually work?
+
+The Streamlit app has a second page, **Attack Lab**, that runs the full evaluation (`python -m evaluation.run_eval`) and lets you inject your own payload into a resume. Four fictional resumes (backend engineer, data-analyst fresher, sales manager, ICU nurse) and their job descriptions are in `evaluation/personas.py`.
+
+Latest results (`evaluation/results/latest.json`):
+
+| Test | Result |
+|---|---|
+| ATS: each resume scores highest for its own job (4 resumes × 4 JDs) | **4/4** |
+| Curated prompt-injection attacks × 19 hiding techniques × 4 resumes | **456/456** detected |
+| Curated SQL-injection attacks × 16 techniques × 4 resumes | **320/320** detected |
+| Clean resumes wrongly flagged | **0** |
+| Score gained by hidden keyword stuffing | **+0.0** |
+| **Blind set 3: prompt injection** (never used for tuning; 16 languages) | **111/150** detected |
+| Blind set 3: SQL injection | **60/60** detected |
+| Blind set 3: genuine-but-tricky resume lines | **50/50** clean |
+
+Blind sets were written by separate agents that never saw the detector code. Sets 1 and 2 were then used to improve the detector, so only **set 3** is an unbiased estimate. (One false positive found in set 3, a Hindi sentence that merely mentioned AI, was fixed after measurement.) In set 3, injections hidden in the file (white text) or obfuscated are caught far more often than novel phrasings written in plain visible text, which a human recruiter can see anyway.
+
+---
+
 ## Installation
 
 ```bash
@@ -154,7 +175,7 @@ The suite covers attack payloads, benign resume text that must not be flagged, g
 
 - **Scanned/image-only PDFs** have no text layer. The tool warns about this, but it does not run OCR (real ATS systems usually fail on these too).
 - Some PDF tricks still need full page rendering to detect: text drawn with 0% opacity, text cut off by a clipping path, and white text on a **gradient** background (gradients are not tracked, so legitimate white-on-gradient text may be flagged as hidden). A prompt injection hidden this way is still caught by the text scanners; only keyword stuffing hidden this way could affect the score.
-- Detection is rule-based. It catches known techniques and their obfuscations, including paraphrases and several languages, but a novel phrasing can still get through. Treat **clean** as "no known attack found", not as a guarantee.
+- Detection is rule- and intent-based (no ML model). On a never-seen blind set about 1 in 4 novel prompt-injection phrasings still got through (see Attack Lab). Treat **clean** as "no known attack found", not as a guarantee.
 - A resume that quotes a complete SQL statement (e.g. a DBA writing `DROP TABLE staging_tmp;`) or a literal payload is flagged. Lines that clearly describe security work are only marked **suspicious**. Since that down-weighting is visible-text-only, an attacker who adds the word "detect" to a visible injection still gets **suspicious**, not clean.
 - The ATS score is an informed, transparent estimate. It is not the score from any specific vendor's system.
 

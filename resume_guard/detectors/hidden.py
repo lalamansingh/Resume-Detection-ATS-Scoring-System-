@@ -99,7 +99,7 @@ def detect_hidden_and_obfuscation(raw_visible: str, hidden_segments: List[Hidden
     # ---- visible keyword stuffing ---------------------------------------------------
     counts = find_skills(raw_visible or "")
     total_words = max(len(re.findall(r"\w+", raw_visible or "")), 1)
-    stuffed = {k: v for k, v in counts.items() if v >= 12 and v / total_words > 0.02}
+    stuffed = {k: v for k, v in counts.items() if v >= 20 and v / total_words > 0.03}
     if stuffed:
         top = sorted(stuffed.items(), key=lambda kv: -kv[1])[:5]
         findings.append(Finding("keyword_stuffing", "stuff.repetition",
